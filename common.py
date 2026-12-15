@@ -1,66 +1,43 @@
 import argparse
 import csv
+import math
 import os
 import time
 
 import numpy as np
 
-#tworzenie losowej tablicy o wymiarach LxL wypełnionej -1 i 1
-
+# losowa siatka LxL kątów z [0, 2pi)
 def make_lattice(L, rng):
-    return rng.choice(np.array([-1, 1], dtype=np.int8), size=(L, L))
+    return rng.uniform(0.0, 2.0 * np.pi, size=(L, L))
 
 
-def acceptance_table(beta):
-    # k to tablica z sumą czterech sąsiadów razy wartość spinu (odwrócenie sąsiadów zmienia sumę o 2)
-    # ma 5 wartości -4 - TERAZ bardzo niekorzystne, -2 troche nie pasuje, 0 neutralnie, 2 pasuje, 4 bardzo pasuje
-    # wiec jesli teraz nie pasuje to po obrocie bedzie pasowal itd.
-    # dE - delta Energii -> zmiana energii 
-    # wzor oryginalny wyglada tak: exp(-beta * dE) 
-    # zmiana energii to 2 * k
-    # bo energia liczy się po parach sąsiadow, 
-    # każda para daje -1 jeśli sie zgadza
-    # a +1 jeśli się nie zhadza 
-    # na jej wpływ mają tylko cztery pary, w których spin bierze udział 
-    # wkład przed obrotem to -k, po obrocie k więc łącznie zmiana to 2k 
-
-    k = np.array([-4, -2, 0, 2, 4])
-    return np.exp(-2.0 * beta * k)
+# suma po czterech parach, w których bierze udział spin
+def delta_energy(old, new, neighbours):
+    dE = 0.0
+    for n in neighbours:
+        dE += math.cos(old - n) - math.cos(new - n) #math cos szybszy dla pojedcynczych niż np cos 
+    return dE
 
 
+# dE jest ciągłe, więc exp liczone na bieżąco zamiast tablicy progów
+def accept(dE, u, beta):
+    return dE <= 0 or u < math.exp(-beta * dE)
 
-def accept(k, u, acc):
-    return k <= 0 or u < acc[(k + 4) // 2]
 
-
-#średnia wartość spinu na całej siatce 
+# magnetyzacja w modelu XY: średni wektor spinu (mx, my), długość to |m|
+# |m| od 0 (niezgodna siatka, kierunki się znoszą) do 1 (wszystkie spiny zgodne)
 def magnetization(lattice):
-    return float(lattice.mean())
+    return float(np.cos(lattice).mean()), float(np.sin(lattice).mean())
 
 
-
-#sprawdza jak bardzo ta siatka sie zgadza sama ze sobą 
-#sprawdzamy pary stykających się pól i liczymy czy maja taka sama wartość czy rozne 
-#skala od -2 do 2
-# -2 oznacza że wszystkie pary są zgodne (cała siatka w jednym kolorze)
-# 0 to pool na pol 
-# 2, że pary są niezgodne wszystkie (szachownica)
-# taki licznik porządku 
+# skala od -2 (wszystkie pary zgodne) do 2 (wszystkie przeciwne)
 def energy_per_spin(lattice):
     L = lattice.shape[0]
-    #taki trik, że przesuwamy tablicę o jeden w dół i o jeden w prawo
-    # zeby pokrylo sie miejsce, jego lewy sąsiad i jego górny sąsiad
-    # nie wszystkie, bo tu jest włąśnie trick że 
-    #para i mój górny sąsiad to ta sama para co on i jego dolny sąsiad, wiec 
-    # jeśli sprawdzać wszystkie strony to każda para jest policzona dwa razy, zatem s
-    #sprawdzamy dla każdego pola tylko lewego i górnego sąsiada 
-
-
-    # roll przesuwa sobie wszystko o jeden zgodnie z 
-    # axis = 0 wiersze w dol 
-    # axis = 1 kolumny w prawo
-    neighbours = np.roll(lattice, 1, axis=0) + np.roll(lattice, 1, axis=1)
-    return float(-(lattice * neighbours).sum() / (L * L))
+    # roll: każde pole porównujemy tylko z górnym i lewym sąsiadem,
+    # żeby każda para była policzona raz
+    up = np.roll(lattice, 1, axis=0)
+    left = np.roll(lattice, 1, axis=1)
+    return float(-(np.cos(lattice - up) + np.cos(lattice - left)).sum() / (L * L))
 
 
 def ensure_dir(path):
@@ -76,7 +53,9 @@ def save_image(lattice, path, title):
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(5, 5))
-    ax.imshow(lattice, cmap="binary", interpolation="nearest", vmin=-1, vmax=1)
+    # cykliczna mapa: 0 i 2pi mają ten sam kolor
+    ax.imshow(lattice % (2 * np.pi), cmap="twilight", interpolation="nearest",
+              vmin=0, vmax=2 * np.pi)
     ax.set_title(title)
     ax.set_xticks([])
     ax.set_yticks([])
@@ -95,7 +74,8 @@ def save_panel(snapshots, path, suptitle):
     n = len(snapshots)
     fig, axes = plt.subplots(1, n, figsize=(2.6 * n, 3.1))
     for ax, (done, lat) in zip(np.atleast_1d(axes), snapshots):
-        ax.imshow(lat, cmap="binary", interpolation="nearest", vmin=-1, vmax=1)
+        ax.imshow(lat % (2 * np.pi), cmap="twilight", interpolation="nearest",
+                  vmin=0, vmax=2 * np.pi)
         ax.set_title(f"{done} sweeps", fontsize=10)
         ax.set_xticks([])
         ax.set_yticks([])
@@ -112,10 +92,13 @@ FIELDS = [
     "L", 
     "sweeps",
     "beta",
+    "delta", # przedział do losowania zmiany po strojeniu 
     "time_s",
     "accepted_frac",
-    "abs_magnetization", #średnia wartosc spinu w siatce wzieta w modul, 0 remis, 1 wszystkie tak samo ustawione
-    "energy_per_spin", # to to z rollem, suma dzielona przez liczbe spinow 
+    "mx", # pierwsza współrzędna wektora magnetyzacji 
+    "my",
+    "abs_magnetization", # |m| od 0 (niezgodna siatka) do 1 (wszystkie spiny zgodne)
+    "energy_per_spin", # to to z rollem, suma dzielona przez liczbe spinow
 ]
 
 
