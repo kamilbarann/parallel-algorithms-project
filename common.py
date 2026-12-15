@@ -6,6 +6,8 @@ import time
 
 import numpy as np
 
+import config
+
 # losowa siatka LxL kątów z [0, 2pi)
 def make_lattice(L, rng):
     return rng.uniform(0.0, 2.0 * np.pi, size=(L, L))
@@ -22,6 +24,15 @@ def delta_energy(old, new, neighbours):
 # dE jest ciągłe, więc exp liczone na bieżąco zamiast tablicy progów
 def accept(dE, u, beta):
     return dE <= 0 or u < math.exp(-beta * dE)
+
+
+# akceptacja powyżej celu -> większy krok, poniżej -> mniejszy, max pi
+def tune_delta(delta, acc_frac):
+    if acc_frac > config.TARGET_ACCEPTANCE:
+        delta *= config.TUNE_FACTOR
+    else:
+        delta /= config.TUNE_FACTOR
+    return min(delta, config.DELTA_MAX)
 
 
 # magnetyzacja w modelu XY: średni wektor spinu (mx, my), długość to |m|
@@ -65,6 +76,30 @@ def save_image(lattice, path, title):
     plt.close(fig)
 
 
+# każdy spin jako strzałka (cos, sin), czytelne tylko dla małego L (ok. 10-30)
+def save_arrows(lattice, path, title):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    L = lattice.shape[0]
+    y, x = np.mgrid[0:L, 0:L]
+    fig, ax = plt.subplots(figsize=(5, 5))
+    ax.quiver(x, y, np.cos(lattice), np.sin(lattice), lattice % (2 * np.pi),
+              cmap="twilight", clim=(0, 2 * np.pi), pivot="mid")
+    # wiersz 0 na górze, tak jak w save_image
+    ax.invert_yaxis()
+    ax.set_aspect("equal")
+    ax.set_title(title)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    fig.tight_layout()
+    ensure_dir(path)
+    fig.savefig(path, dpi=140)
+    plt.close(fig)
+
+
 def save_panel(snapshots, path, suptitle):
     import matplotlib
 
@@ -89,16 +124,17 @@ def save_panel(snapshots, path, suptitle):
 FIELDS = [
     "version", #seq albo mpi 
     "processes", # moze byc seq na jednym procesie albo mpi na jednym!
-    "L", 
-    "sweeps",
+    "L",
+    "therm_sweeps",
+    "measure_sweeps",
     "beta",
     "delta", # przedział do losowania zmiany po strojeniu 
     "time_s",
-    "accepted_frac",
-    "mx", # pierwsza współrzędna wektora magnetyzacji 
+    "accepted_frac", # z fazy pomiarowej
+    "mx", # pierwsza współrzędna wektora magnetyzacji (stan końcowy)
     "my",
-    "abs_magnetization", # |m| od 0 (niezgodna siatka) do 1 (wszystkie spiny zgodne)
-    "energy_per_spin", # to to z rollem, suma dzielona przez liczbe spinow
+    "abs_magnetization", # średnia |m| z fazy pomiarowej, od 0 (niezgodna siatka) do 1 (wszystkie spiny zgodne)
+    "energy_per_spin", # to to z rollem, suma dzielona przez liczbe spinow, średnia z fazy pomiarowej
 ]
 
 
@@ -118,13 +154,22 @@ def build_parser():
     import argparse
 
     p = argparse.ArgumentParser()
-    p.add_argument("--L", type=int, default=128, help="lattice size L x L")
-    p.add_argument("--sweeps", type=int, default=200, help="number of sweeps")
-    p.add_argument("--seed-idx", type=int, default=12345)
-    p.add_argument("--seed-acc", type=int, default=999)
-    p.add_argument("--betas", type=float, nargs="+", default=[1.0, 4.0])
+    p.add_argument("--L", type=int, default=config.LATTICE_SIZES[0], help="lattice size L x L")
+    p.add_argument("--therm-sweeps", type=int, default=config.THERM_SWEEPS,
+                   help="sweeps before measurements")
+    p.add_argument("--measure-sweeps", type=int, default=config.MEASURE_SWEEPS,
+                   help="sweeps with measurements")
+    p.add_argument("--measure-every", type=int, default=config.MEASURE_EVERY,
+                   help="measure every N sweeps")
+    p.add_argument("--no-tune", action="store_true",
+                   help="keep delta fixed at config.DELTA_INIT")
+    p.add_argument("--seed-idx", type=int, default=config.SEED_IDX)
+    p.add_argument("--seed-acc", type=int, default=config.SEED_ACC)
+    p.add_argument("--betas", type=float, nargs="+", default=config.BETAS)
     p.add_argument("--results", default="results.csv", help="csv file to append to")
     p.add_argument("--save-image", action="store_true")
+    # czytelne tylko dla małego L (ok. 10-30)
+    p.add_argument("--save-arrows", action="store_true")
     p.add_argument("--snapshot-every", type=int, default=0,
                    help="save a snapshot panel every N sweeps (0 = off)")
     return p

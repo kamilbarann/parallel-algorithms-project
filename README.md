@@ -142,17 +142,46 @@ Podział: **osoba A** — implementacja, **osoba B** — eksperymenty na Aresie 
 - [x] ustalić zakres parametrów: rozmiary `L`, zakres `beta` (temperatur), liczba sweepów, liczba powtórzeń — wstępnie w `config.py`, do potwierdzenia na konsultacji
 
 ### Etap 1 — implementacja (osoba A)
-- [x] `common.py`: siatka kątów (`float64`), ΔE dla nowego kąta, akceptacja `exp(-beta * ΔE)`, wektor magnetyzacji, energia na spin
-- [x] `common.py`: nowe pola w CSV (np. `mx`, `my`, `|m|`, wielkość kroku)
-- [x] `common.py`: wizualizacja kątów cykliczną mapą kolorów
-- [ ] `sequential.py`: krok Metropolisa dla XY + parametr wielkości kroku w CLI
-- [ ] strojenie wielkości kroku pod docelową akceptację (faza termalizacji)
-- [ ] `parallel.py`: przejście na `float64` (halo, `Gather`), krok Metropolisa dla XY
+
+#### `common.py`
+- [x] siatka kątów z `[0, 2π)`, `float64`
+- [x] `delta_energy` — ΔE z cosinusów po czterech sąsiadach
+- [x] `accept(dE, u, beta)` — `exp(-beta * ΔE)` liczone na bieżąco, usunięta tablica progów
+- [x] `magnetization` zwraca wektor `(mx, my)`
+- [x] `energy_per_spin` z cosinusem różnicy kątów
+- [x] wizualizacja kątów cykliczną mapą `twilight` (`save_image`, `save_panel`)
+- [x] `save_arrows` — wykres strzałek dla małego L
+- [x] pola w CSV: `therm_sweeps`, `measure_sweeps`, `delta`, `mx`, `my`
+- [x] `build_parser`: domyślne wartości z `config.py`, `--sweeps` zastąpione przez `--therm-sweeps` i `--measure-sweeps`, nowe `--measure-every`, `--no-tune` (delta stała = `DELTA_INIT`), `--save-arrows`
+
+#### `sequential.py`
+- [x] krok Metropolisa dla XY: nowy kąt `(θ + δ) mod 2π`, `δ` z `[-delta, delta]` losowane z `rng_acc`
+- [x] podział na fazę termalizacji i fazę pomiarową
+- [x] `abs_magnetization` i `energy_per_spin` jako średnie z fazy pomiarowej, akceptacja tylko z fazy pomiarowej
+- [x] zapis strzałek (`--save-arrows`)
+- [x] strojenie `delta` w fazie termalizacji (wyłączane przez `--no-tune`), `tune_delta` w `common.py`
+
+#### `parallel.py`
+- [ ] `local` i `gathered`: `int8` → `float64`
+- [ ] `metropolis_step` dla XY, jak w `sequential.py` (sąsiedzi z wierszy halo)
+- [ ] `simulate`: parametr `delta`, zmiany kąta z `rng_acc` (różne dla każdego procesu)
+- [ ] fazy termalizacji i pomiarów jak w `sequential.py`
+- [ ] pomiary |m| i energii w trakcie: lokalne sumy + `Allreduce` zamiast `Gather` całej siatki przy każdym pomiarze
+- [ ] wiersz CSV z nowymi polami, `--save-arrows` na procesie 0
+- [ ] strojenie `delta`: akceptacja sumowana po procesach (`Allreduce`), jedna wspólna `delta`
+
+#### `run_seq.sh` i `run_par.sh`
+- [ ] nazwy zadań `ising_*` → `xy_*`
+- [ ] `--sweeps` → `--therm-sweeps` / `--measure-sweeps` albo pominięcie i domyślne z `config.py`
+- [ ] `run_seq.sh`: pętla po rozmiarach z configu, np. `for L in $(python -c "import config; print(*config.LATTICE_SIZES)")`; `--save-image`, `--save-arrows` dla małych L
+- [ ] `run_par.sh`: `--L` = `SCALING_L`, `--betas` = `SCALING_BETA`, `--therm-sweeps 0 --measure-sweeps` = `SCALING_SWEEPS`, `--no-tune`, żeby każdy przebieg robił tę samą pracę
+- [ ] `run_par.sh`: lista procesów i liczba powtórzeń z configu (`PROCESSES`, `REPEATS`); `#SBATCH --ntasks` nie czyta configu, musi zostać wpisane ręcznie (= max z `PROCESSES`)
+
+#### Na koniec
 - [ ] sprawdzenie zgodności wersji sekwencyjnej i równoległej na małej siatce
 - [ ] przekazanie B: opis argumentów CLI i formatu CSV
 
 ### Etap 2 — eksperymenty (osoba B)
-- [ ] dostosowanie `run_seq.sh` i `run_par.sh` do modelu XY
 - [ ] dobór liczby sweepów termalizacji (kiedy energia/magnetyzacja się stabilizuje)
 - [ ] średnia magnetyzacja `|m|` w funkcji `beta` dla kilku `L` — efekt skończonego rozmiaru (Mermin-Wagner)
 - [ ] snapshoty siatki poniżej i powyżej przejścia BKT (wiry)
@@ -166,3 +195,4 @@ Podział: **osoba A** — implementacja, **osoba B** — eksperymenty na Aresie 
 
 1. Zakres rozmiarów siatki — czy wystarczy 10, 20, 50, 100?
 2. Zakres beta — pokazać obecny i ewentualnie zmienić.
+3. Docelowa akceptacja przy strojeniu delty — przyjęliśmy 40% (z przedziału 30–50%), czy to dobry wybór?
