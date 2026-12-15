@@ -1,9 +1,10 @@
 #!/bin/bash
-#SBATCH --job-name=ising_scaling
+#SBATCH --job-name=xy_scaling
 #SBATCH --account=plgar2026-cpu
 #SBATCH --partition=plgrid
 #SBATCH --exclusive
 #SBATCH --nodes=1
+# SLURM nie czyta config.py, musi być równe max(config.PROCESSES)
 #SBATCH --ntasks=25
 #SBATCH --time=01:00:00
 #SBATCH --mem=8GB
@@ -17,11 +18,19 @@ module load matplotlib/3.8.2-gfbf-2023b
 export SLURM_MPI_TYPE=pmix
 
 cd $SLURM_SUBMIT_DIR
-OPTS="--L 100 --sweeps 1000 --betas 0.4 --results results/scaling.csv"
 
-for rep in 1 2 3; do
+L=$(python -c "import config; print(config.SCALING_L)")
+SWEEPS=$(python -c "import config; print(config.SCALING_SWEEPS)")
+BETA=$(python -c "import config; print(config.SCALING_BETA)")
+REPEATS=$(python -c "import config; print(config.REPEATS)")
+PROCS=$(python -c "import config; print(*config.PROCESSES)")
+
+# bez termalizacji i strojenia, żeby każdy przebieg robił tę samą pracę
+OPTS="--L $L --therm-sweeps 0 --measure-sweeps $SWEEPS --betas $BETA --no-tune --results results/scaling.csv"
+
+for rep in $(seq 1 $REPEATS); do
     srun --mpi=pmix --cpu-bind=cores -n 1 python sequential.py $OPTS
-    for P in 1 2 4 5 10 20 25; do
+    for P in $PROCS; do
         srun --mpi=pmix --cpu-bind=cores -n $P python parallel.py $OPTS
     done
 done

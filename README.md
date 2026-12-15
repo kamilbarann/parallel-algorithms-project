@@ -133,6 +133,18 @@ BKT to przejście Berezinskiego–Kosterlitza–Thoulessa, czyli przejście fazo
 Poniżej T_BKT (β > 1.12) wiry występują w ściśle związanych parach wir–antywir. Spiny są uporządkowane na dużą odległość, choć nie w nieskończoność. Na skończonej siatce widać więc wyraźne |m|, które powoli maleje ze wzrostem L.
 Powyżej T_BKT (β < 1.12) wiry są swobodne i rozbijają porządek. |m| szybko spada prawie do 0.
 
+## Podział eksperymentów
+
+**Fizyka — `sequential.py` (`run_seq.sh`)**, z termalizacją i strojeniem delty:
+- wyznaczenie delty dla każdej bety
+- wykresy wektorów, snapshoty ewolucji
+- średnia magnetyzacja |m| i energia w funkcji beta (temperatury) dla kilku L
+
+**Skalowanie — `sequential.py` i `parallel.py` (`run_par.sh`)**, bez termalizacji i strojenia (`--no-tune`), żeby każdy przebieg robił tę samą pracę:
+- czas, przyspieszenie, efektywność, Karp-Flatt w zależności od liczby procesów
+
+`parallel.py` potrafi zapisać wykres wektorów — przydaje się tylko do sprawdzenia, czy daje to samo co wersja sekwencyjna.
+
 ## Plan zadań
 
 Podział: **osoba A** — implementacja, **osoba B** — eksperymenty na Aresie i analiza wyników z użyciem gotowego kodu.
@@ -149,50 +161,115 @@ Podział: **osoba A** — implementacja, **osoba B** — eksperymenty na Aresie 
 - [x] `accept(dE, u, beta)` — `exp(-beta * ΔE)` liczone na bieżąco, usunięta tablica progów
 - [x] `magnetization` zwraca wektor `(mx, my)`
 - [x] `energy_per_spin` z cosinusem różnicy kątów
-- [x] wizualizacja kątów cykliczną mapą `twilight` (`save_image`, `save_panel`)
-- [x] `save_arrows` — wykres strzałek dla małego L
+- [x] wizualizacja kątów cykliczną tęczową mapą `hsv` (`save_image`, `save_panel`)
+- [x] `save_image` — wykres wektorów, kolor = kąt (zastąpił kolorowy wykres siatki z pikseli)
 - [x] pola w CSV: `therm_sweeps`, `measure_sweeps`, `delta`, `mx`, `my`
-- [x] `build_parser`: domyślne wartości z `config.py`, `--sweeps` zastąpione przez `--therm-sweeps` i `--measure-sweeps`, nowe `--measure-every`, `--no-tune` (delta stała = `DELTA_INIT`), `--save-arrows`
+- [x] `build_parser`: domyślne wartości z `config.py`, `--sweeps` zastąpione przez `--therm-sweeps` i `--measure-sweeps`, nowe `--measure-every`, `--no-tune` (delta stała = `DELTA_INIT`), `--save-image`
 
 #### `sequential.py`
 - [x] krok Metropolisa dla XY: nowy kąt `(θ + δ) mod 2π`, `δ` z `[-delta, delta]` losowane z `rng_acc`
 - [x] podział na fazę termalizacji i fazę pomiarową
 - [x] `abs_magnetization` i `energy_per_spin` jako średnie z fazy pomiarowej, akceptacja tylko z fazy pomiarowej
-- [x] zapis strzałek (`--save-arrows`)
+- [x] zapis wykresu wektorów (`--save-image`)
 - [x] strojenie `delta` w fazie termalizacji (wyłączane przez `--no-tune`), `tune_delta` w `common.py`
+- [x] `--trace PLIK` — zapis |m|, energii i delty co `measure_every` zamiatań, także w rozgrzewce (wykres w czasie)
 
 #### `parallel.py`
-- [ ] `local` i `gathered`: `int8` → `float64`
-- [ ] `metropolis_step` dla XY, jak w `sequential.py` (sąsiedzi z wierszy halo)
-- [ ] `simulate`: parametr `delta`, zmiany kąta z `rng_acc` (różne dla każdego procesu)
-- [ ] fazy termalizacji i pomiarów jak w `sequential.py`
-- [ ] pomiary |m| i energii w trakcie: lokalne sumy + `Allreduce` zamiast `Gather` całej siatki przy każdym pomiarze
-- [ ] wiersz CSV z nowymi polami, `--save-arrows` na procesie 0
-- [ ] strojenie `delta`: akceptacja sumowana po procesach (`Allreduce`), jedna wspólna `delta`
+- [x] `local` i `gathered`: `int8` → `float64`
+- [x] `metropolis_step` dla XY, jak w `sequential.py` (sąsiedzi z wierszy halo)
+- [x] `simulate`: parametr `delta`, zmiany kąta z `rng_acc` (różne dla każdego procesu)
+- [x] fazy termalizacji i pomiarów jak w `sequential.py`
+- [x] pomiary |m| i energii w trakcie: wymiana halo, lokalne sumy (`local_sums`) + `reduce` na proces 0 zamiast `Gather` całej siatki
+- [x] wiersz CSV z nowymi polami, `--save-image` na procesie 0
+- [x] strojenie `delta`: akceptacja sumowana po procesach (`allreduce`), jedna wspólna `delta`
+- [x] czas: suma czasów samej symulacji, maksimum po procesach
 
 #### `run_seq.sh` i `run_par.sh`
-- [ ] nazwy zadań `ising_*` → `xy_*`
-- [ ] `--sweeps` → `--therm-sweeps` / `--measure-sweeps` albo pominięcie i domyślne z `config.py`
-- [ ] `run_seq.sh`: pętla po rozmiarach z configu, np. `for L in $(python -c "import config; print(*config.LATTICE_SIZES)")`; `--save-image`, `--save-arrows` dla małych L
-- [ ] `run_par.sh`: `--L` = `SCALING_L`, `--betas` = `SCALING_BETA`, `--therm-sweeps 0 --measure-sweeps` = `SCALING_SWEEPS`, `--no-tune`, żeby każdy przebieg robił tę samą pracę
-- [ ] `run_par.sh`: lista procesów i liczba powtórzeń z configu (`PROCESSES`, `REPEATS`); `#SBATCH --ntasks` nie czyta configu, musi zostać wpisane ręcznie (= max z `PROCESSES`)
-
-#### Na koniec
-- [ ] sprawdzenie zgodności wersji sekwencyjnej i równoległej na małej siatce
-- [ ] przekazanie B: opis argumentów CLI i formatu CSV
+- [x] nazwy zadań `ising_*` → `xy_*`
+- [x] `--sweeps` → `--therm-sweeps` / `--measure-sweeps` albo pominięcie i domyślne z `config.py`
+- [x] `run_seq.sh`: pętla po rozmiarach z configu, np. `for L in $(python -c "import config; print(*config.LATTICE_SIZES)")`; `--save-image`
+- [x] `run_par.sh`: `--L` = `SCALING_L`, `--betas` = `SCALING_BETA`, `--therm-sweeps 0 --measure-sweeps` = `SCALING_SWEEPS`, `--no-tune`, żeby każdy przebieg robił tę samą pracę
+- [x] `run_par.sh`: lista procesów i liczba powtórzeń z configu (`PROCESSES`, `REPEATS`); `#SBATCH --ntasks` nie czyta configu, musi zostać wpisane ręcznie (= max z `PROCESSES`)
 
 ### Etap 2 — eksperymenty (osoba B)
-- [ ] dobór liczby sweepów termalizacji (kiedy energia/magnetyzacja się stabilizuje)
-- [ ] średnia magnetyzacja `|m|` w funkcji `beta` dla kilku `L` — efekt skończonego rozmiaru (Mermin-Wagner)
-- [ ] snapshoty siatki poniżej i powyżej przejścia BKT (wiry)
-- [ ] pomiary skalowania: czas, przyspieszenie, efektywność, Karp-Flatt (`analytics.py`)
-- [ ] wykresy fizyczne (`|m|(beta)`, energia) — rozszerzenie `analytics.py` lub osobny skrypt
+
+#### 1. Przygotowanie
+- [ ] `git pull`, przeczytać całe README (teoria, podział eksperymentów, plan) i `config.py`
+- [ ] z dużymi przebiegami poczekać na odpowiedzi z konsultacji (zakres beta, rozmiary L)
+
+#### 2. Krótki test na Aresie — czy wszystko się uruchamia (moduły, MPI, zapis CSV i wykresów)
+
+Najpierw moduły jak w `run_seq.sh`, potem w zadaniu interaktywnym albo krótkim skrypcie SLURM.
+
+Wersja sekwencyjna:
+```bash
+python sequential.py --L 10 --therm-sweeps 100 --measure-sweeps 200 --betas 0.5 2.0 \
+    --save-image --results results/test.csv
+```
+
+Wersja równoległa (2 procesy):
+```bash
+srun --mpi=pmix -n 2 python parallel.py --L 10 --therm-sweeps 100 --measure-sweeps 200 --betas 0.5 2.0 \
+    --save-image --results results/test.csv
+```
+- [ ] oba polecenia działają, w `results/test.csv` są wiersze `seq` i `mpi`, w `plots/seq/` i `plots/par/` są wykresy
+
+#### 3. Zgodność wersji sekwencyjnej i równoległej
+
+Ta sama siatka i te same bety, domyślna rozgrzewka i strojenie, wersja równoległa na 2 i 4 procesach:
+```bash
+OPTS="--L 20 --betas 0.5 1.1 2.0 --save-image --results results/compare.csv"
+python sequential.py $OPTS
+srun --mpi=pmix -n 2 python parallel.py $OPTS
+srun --mpi=pmix -n 4 python parallel.py $OPTS
+```
+- [ ] w `results/compare.csv` dla każdej bety porównać `abs_magnetization`, `energy_per_spin`, `delta`, `accepted_frac` między `seq` i `mpi` — mają być podobne (nie identyczne, każda wersja ma inne liczby losowe)
+- [ ] porównać wykresy z `plots/seq/` i `plots/par/` — podobny charakter (uporządkowana siatka przy beta 2.0, chaos przy 0.5)
+
+#### 4. Długość rozgrzewki
+```bash
+python sequential.py --L 50 --betas 0.5 1.1 2.0 --trace results/trace.csv --results results/test.csv
+```
+Wykresy z `results/trace.csv`:
+- [ ] **|m| od numeru zamiatania** — oś X: `sweep`, oś Y: `abs_magnetization`, osobna linia (kolor) dla każdej bety, pionowa przerywana linia na `THERM_SWEEPS`
+- [ ] **energia od numeru zamiatania** — oś X: `sweep`, oś Y: `energy_per_spin`, jak wyżej
+- [ ] **delta od numeru zamiatania** — oś X: `sweep`, oś Y: `delta`, jak wyżej; widać strojenie w rozgrzewce i stałą deltę w pomiarach
+- [ ] odczytać, po ilu zamiataniach |m| i energia przestają dryfować i tylko fluktuują; jeśli później niż `THERM_SWEEPS` — zwiększyć w `config.py`
+
+#### 5. Właściwe przebiegi
+```bash
+sbatch run_seq.sh
+```
+→ `results/seq.csv`, wykresy wektorów i snapshoty w `plots/seq/`
+```bash
+sbatch run_par.sh
+```
+→ `results/scaling.csv`
+```bash
+python analytics.py
+```
+→ czas, przyspieszenie, efektywność, Karp-Flatt w `plots/analysis/`
+- [ ] wszystkie trzy wykonane
+
+#### 6. Wykresy fizyczne (nowy skrypt, dane z `results/seq.csv`)
+- [ ] **|m| od beta** — oś X: `beta`, oś Y: `abs_magnetization` (0–1), osobna linia dla każdego L (od jasnego dla małego L do ciemnego dla dużego), punkty pomiarowe zaznaczone, pionowa przerywana linia na beta_BKT ≈ 1.12. Oczekiwane: przy małej beta |m| bliskie 0, przy dużej bliskie 1, a linie dla większych L leżą niżej (Mermin-Wagner)
+- [ ] **|m| od L** — oś X: `L`, oś Y: `abs_magnetization`, obie osie logarytmiczne, osobna linia dla kilku bet powyżej przejścia (np. 1.3, 1.5, 2.0). Oczekiwane: powolny spadek |m| ze wzrostem L — w skali log-log mniej więcej prosta
+- [ ] **energia od beta** — oś X: `beta`, oś Y: `energy_per_spin`, osobna linia dla każdego L, kolory jak w |m| od beta. Oczekiwane: spadek w stronę −2 przy dużej beta, linie dla różnych L prawie się pokrywają
+- [ ] **delta od beta** — oś X: `beta`, oś Y: `delta`, osobna linia dla każdego L. Pokazuje wynik strojenia: duża delta (do π) przy małej beta, mała przy dużej
 
 ### Etap 3 — podsumowanie (osoba B)
-- [ ] interpretacja wyników i wnioski w README / sprawozdaniu
+- [ ] wybrać najbardziej informatywne wykresy: fizyczne z kroku 6, skalowanie z `analytics.py`, wykresy wektorów dla kilku bet (np. 0.5, 1.1, 2.0)
+- [ ] interpretacja wyników:
+  - Mermin-Wagner — czy |m| maleje ze wzrostem L
+  - przejście BKT — gdzie |m| zmienia się najszybciej; na wykresach wektorów przy niskiej i wysokiej becie widać wiry (punkt, wokół którego wektory obracają się o pełne 360°, spotykają się w nim wszystkie kolory)
+  - skalowanie — przyspieszenie, efektywność i Karp-Flatt, co ogranicza zysk z dokładania procesów
+- [ ] przedstawić wykresy z opisem w sekcji „Wyniki” na końcu README
 
 ## Pytania na konsultacje
 
 1. Zakres rozmiarów siatki — czy wystarczy 10, 20, 50, 100?
 2. Zakres beta — pokazać obecny i ewentualnie zmienić.
 3. Docelowa akceptacja przy strojeniu delty — przyjęliśmy 40% (z przedziału 30–50%), czy to dobry wybór?
+
+## Wyniki
+

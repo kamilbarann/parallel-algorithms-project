@@ -57,27 +57,8 @@ def ensure_dir(path):
         os.makedirs(d, exist_ok=True)
 
 
+# każdy spin jako wektor (cos, sin), kolor = kąt
 def save_image(lattice, path, title):
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    fig, ax = plt.subplots(figsize=(5, 5))
-    # cykliczna mapa: 0 i 2pi mają ten sam kolor
-    ax.imshow(lattice % (2 * np.pi), cmap="twilight", interpolation="nearest",
-              vmin=0, vmax=2 * np.pi)
-    ax.set_title(title)
-    ax.set_xticks([])
-    ax.set_yticks([])
-    fig.tight_layout()
-    ensure_dir(path)
-    fig.savefig(path, dpi=140)
-    plt.close(fig)
-
-
-# każdy spin jako strzałka (cos, sin), czytelne tylko dla małego L (ok. 10-30)
-def save_arrows(lattice, path, title):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -86,9 +67,12 @@ def save_arrows(lattice, path, title):
     L = lattice.shape[0]
     y, x = np.mgrid[0:L, 0:L]
     fig, ax = plt.subplots(figsize=(5, 5))
+    # scale_units="xy": długość w jednostkach siatki, scale=1.1 -> wektor ok. 90% odstępu między polami
+    # cykliczna mapa hsv: 0 i 2pi mają ten sam kolor
     ax.quiver(x, y, np.cos(lattice), np.sin(lattice), lattice % (2 * np.pi),
-              cmap="twilight", clim=(0, 2 * np.pi), pivot="mid")
-    # wiersz 0 na górze, tak jak w save_image
+              cmap="hsv", clim=(0, 2 * np.pi), pivot="mid",
+              scale_units="xy", scale=1.1, width=0.014)
+    # wiersz 0 na górze, tak jak w tablicy
     ax.invert_yaxis()
     ax.set_aspect("equal")
     ax.set_title(title)
@@ -109,7 +93,7 @@ def save_panel(snapshots, path, suptitle):
     n = len(snapshots)
     fig, axes = plt.subplots(1, n, figsize=(2.6 * n, 3.1))
     for ax, (done, lat) in zip(np.atleast_1d(axes), snapshots):
-        ax.imshow(lat % (2 * np.pi), cmap="twilight", interpolation="nearest",
+        ax.imshow(lat % (2 * np.pi), cmap="hsv", interpolation="nearest",
                   vmin=0, vmax=2 * np.pi)
         ax.set_title(f"{done} sweeps", fontsize=10)
         ax.set_xticks([])
@@ -138,13 +122,25 @@ FIELDS = [
 ]
 
 
-def append_row(path, row):
+# przebieg w czasie (--trace): pomiar co measure_every zamiatań, także w rozgrzewce
+TRACE_FIELDS = [
+    "L",
+    "beta",
+    "sweep",
+    "phase", # therm albo measure
+    "delta",
+    "abs_magnetization",
+    "energy_per_spin",
+]
 
-    #dopisujemy do csv 
+
+def append_row(path, row, fields=FIELDS):
+
+    #dopisujemy do csv
     ensure_dir(path)
     new_file = not os.path.exists(path)
     with open(path, "a", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDS)
+        writer = csv.DictWriter(f, fieldnames=fields)
         if new_file:
             writer.writeheader()
         writer.writerow(row)
@@ -167,9 +163,9 @@ def build_parser():
     p.add_argument("--seed-acc", type=int, default=config.SEED_ACC)
     p.add_argument("--betas", type=float, nargs="+", default=config.BETAS)
     p.add_argument("--results", default="results.csv", help="csv file to append to")
+    p.add_argument("--trace", default="",
+                   help="csv file for values over time, also during thermalization (empty = off)")
     p.add_argument("--save-image", action="store_true")
-    # czytelne tylko dla małego L (ok. 10-30)
-    p.add_argument("--save-arrows", action="store_true")
     p.add_argument("--snapshot-every", type=int, default=0,
                    help="save a snapshot panel every N sweeps (0 = off)")
     return p

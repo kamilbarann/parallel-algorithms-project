@@ -87,6 +87,7 @@ def main():
         # każda beta stroi delta od nowa, startując z DELTA_INIT; z --no-tune zostaje DELTA_INIT
         delta = config.DELTA_INIT
         tune_accepted = 0
+        trace = []
 
         for done in range(1, total_sweeps + 1):
             t0 = time.perf_counter()
@@ -108,22 +109,34 @@ def main():
                     delta = common.tune_delta(delta, frac)
                     tune_accepted = 0
 
+            # sprawdzanie trace w celu wybrania długości rozgrzewki 
+            # testowanie, kiedy norma wektora m i energia przestają się zmieniać 
+            if args.trace and done % args.measure_every == 0:
+                mx, my = common.magnetization(lattice)
+                trace.append({
+                    "L": args.L,
+                    "beta": beta,
+                    "sweep": done,
+                    "phase": "measure" if measured > 0 else "therm",
+                    "delta": round(delta, 6),
+                    "abs_magnetization": round(math.hypot(mx, my), 6),
+                    "energy_per_spin": round(common.energy_per_spin(lattice), 6),
+                })
+
             if args.snapshot_every > 0 and done % args.snapshot_every == 0:
                 snapshots.append((done, lattice.copy()))
 
+        for row in trace:
+            common.append_row(args.trace, row, common.TRACE_FIELDS)
+
         mx, my = common.magnetization(lattice)
 
-        tag = f"beta_{beta:g}"
+        # osobny folder na każde L, żeby przebiegi dla różnych L się nie nadpisywały
+        tag = f"L_{args.L}/beta_{beta:g}"
         if args.save_image:
             common.save_image(
                 lattice,
                 f"plots/seq/{tag}.png",
-                f"beta = {beta:g},  L = {args.L},  {total_sweeps} sweeps",
-            )
-        if args.save_arrows:
-            common.save_arrows(
-                lattice,
-                f"plots/seq/{tag}_arrows.png",
                 f"beta = {beta:g},  L = {args.L},  {total_sweeps} sweeps",
             )
         if args.snapshot_every > 0:

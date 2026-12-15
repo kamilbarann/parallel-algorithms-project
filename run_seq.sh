@@ -1,10 +1,10 @@
 #!/bin/bash
-#SBATCH --job-name=ising_seq
+#SBATCH --job-name=xy_seq
 #SBATCH --account=plgar2026-cpu
 #SBATCH --partition=plgrid
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --time=01:00:00
+#SBATCH --time=08:00:00
 #SBATCH --mem=4GB
 #SBATCH --output=results/seq_%j.txt
 
@@ -15,6 +15,10 @@ module load matplotlib/3.8.2-gfbf-2023b
 
 cd $SLURM_SUBMIT_DIR
 
+# beta, liczba zamiatań i strojenie domyślnie z config.py
+SIZES=$(python -c "import config; print(*config.LATTICE_SIZES)")
 
-python sequential.py --L 100 --sweeps 10000 --snapshot-every 1000 \
-    --save-image --betas 0.4 1.0 --results results/seq.csv
+for L in $SIZES; do
+    python sequential.py --L $L --snapshot-every 1000 --save-image \
+        --results results/seq.csv
+done
