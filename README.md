@@ -267,9 +267,11 @@ python analytics.py
 
 ## Pytania na konsultacje
 
-1. Zakres rozmiarów siatki — czy wystarczy 10, 20, 50, 100?
-2. Zakres beta — pokazać obecny i ewentualnie zmienić.
-3. Docelowa akceptacja przy strojeniu delty — przyjęliśmy 40% (z przedziału 30–50%), czy to dobry wybór?
+1. Zakres rozmiarów siatki — czy wystarczy 10, 20, 50, 100? NIE, zrobić od 128 do 1024 
+2. Zakres beta — pokazać obecny i ewentualnie zmienić. ZOBACZYĆ dla dwóch, chcemy mieć dwa kompletnie różne zachowania, może trzecią koło 1 
+3. Docelowa akceptacja przy strojeniu delty — przyjęliśmy 40% (z przedziału 30–50%), czy to dobry wybór? TAK, może być 40 % 
+
++ legenda w wykresach 
 
 ## Wyniki
 
